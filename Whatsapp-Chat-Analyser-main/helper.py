@@ -144,26 +144,41 @@ def activity_heatmap(selected_user, df):
 
     return user_heatmap
 
+
 def get_ngrams(selected_user, df, n):
-    temp = df[df['user'] != 'group_notification']
-    temp = temp[temp['message'] != '<Media omitted>\n']
+    if selected_user != "Overall":
+        df = df[df['user'] == selected_user]
 
-    if selected_user != 'Overall':
-        temp = temp[temp['user'] == selected_user]
+    # remove system messages and media safely
+    temp = df[
+        (df['user'] != "group_notification") &
+        (~df['message'].astype(str).str.contains("<Media omitted>", na=False))
+    ]
 
-    if temp.empty:  #  check if there are messages
+    if temp.empty:
         return []
 
     words = []
-    for message in temp['message']:
-        message = message.lower()
-        message = re.sub(r'[^a-zA-Z\s]', '', message)
-        words.extend(message.split())
 
-    if len(words) < n:  # not enough words for n-grams
+    # load stopwords safely
+    try:
+        with open('stop_hinglish.txt', 'r', encoding='utf-8') as f:
+            stop_words = set(f.read().split())
+    except FileNotFoundError:
+        stop_words = set()   # fallback if file missing
+
+    for msg in temp['message'].dropna():
+        msg = str(msg).lower()
+        msg = re.sub(r'[^a-z\s]', '', msg)   # keep only letters
+        tokens = [w for w in msg.split() if w not in stop_words and len(w) > 1]
+        words.extend(tokens)
+
+    # safety: not enough words
+    if len(words) < n:
         return []
 
-    ngrams = zip(*[words[i:] for i in range(n)])
-    ngram_freq = Counter([" ".join(gram) for gram in ngrams])
-    return ngram_freq.most_common(20)
+    ngrams = Counter(zip(*[words[i:] for i in range(n)])).most_common(20)
+    formatted = [(" ".join(gram), count) for gram, count in ngrams]
+
+    return formatted
 
